@@ -1,0 +1,1095 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("POINT_DATABASE_URL")
+}
+
+model Site {
+  /// Stable internal identity. Do not derive it from mutable site attributes.
+  id          String     @id @default(cuid())
+  /// Mutable human-readable identifier; not permanent identity.
+  code        String     @unique
+  name        String
+  addressText String?    @map("address_text")
+  endpoints   Endpoint[]
+
+  @@map("sites")
+}
+
+model Endpoint {
+  /// Stable internal relation identity used by Event and other records.
+  id                   String                  @id @default(cuid())
+  /// Globally unique canonical public identity. Application and DB protections forbid updates.
+  publicId             String                  @unique @map("public_id")
+  siteId               String                  @map("site_id")
+  /// Mutable human-readable code, unique only within siteId.
+  code                 String
+  kind                 String
+  displayName          String                  @map("display_name")
+  status               String                  @default("active")
+  metadata             Json                    @default("{}") @db.JsonB
+  site                 Site                    @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  endpointCapabilities EndpointCapability[]
+  events               Event[]
+  stays                Stay[]
+  entitlements         CharacterEntitlement[]  @relation("EntitlementSourceEndpoint")
+  conversations        CharacterConversation[] @relation("ConversationSourceEndpoint")
+  characterEvents      CharacterEvent[]        @relation("CharacterEventSourceEndpoint")
+  acquiredUsers        CharacterUser[]         @relation("CharacterUserAcquisitionEndpoint")
+
+  @@unique([siteId, code])
+  @@index([publicId, status])
+  @@map("endpoints")
+}
+
+model Capability {
+  id                   String               @id @default(cuid())
+  key                  String               @unique
+  name                 String
+  description          String
+  config               Json                 @default("{}") @db.JsonB
+  endpointCapabilities EndpointCapability[]
+  events               Event[]
+
+  @@map("capabilities")
+}
+
+model EndpointCapability {
+  endpointId   String     @map("endpoint_id")
+  capabilityId String     @map("capability_id")
+  enabled      Boolean    @default(true)
+  priority     Int        @default(0)
+  config       Json       @default("{}") @db.JsonB
+  endpoint     Endpoint   @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  capability   Capability @relation(fields: [capabilityId], references: [id], onDelete: Cascade)
+
+  @@id([endpointId, capabilityId])
+  @@index([endpointId, enabled, priority])
+  @@map("endpoint_capabilities")
+}
+
+model Event {
+  id           String      @id @default(cuid())
+  /// Stable Endpoint relation; never use Endpoint code/displayName as identity.
+  endpointId   String      @map("endpoint_id")
+  sessionId    String      @map("session_id")
+  capabilityId String?     @map("capability_id")
+  eventName    String      @map("event_name")
+  metadata     Json        @default("{}") @db.JsonB
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  endpoint     Endpoint    @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  capability   Capability? @relation(fields: [capabilityId], references: [id], onDelete: SetNull)
+
+  @@index([endpointId, createdAt])
+  @@index([sessionId])
+  @@map("events")
+}
+
+model CharacterUser {
+  trafficClass                  String                  @default("legacy") @map("traffic_class")
+  id                            String                  @id @default(cuid())
+  status                        String                  @default("active")
+  displayAlias                  String?                 @map("display_alias")
+  userHandle                    String?                 @unique @map("user_handle")
+  acquisitionEndpointId         String?                 @map("acquisition_endpoint_id")
+  acquisitionCampaign           String?                 @map("acquisition_campaign")
+  memoryEpoch                   Int                     @default(0) @map("memory_epoch")
+  deletedAt                     DateTime?               @map("deleted_at") @db.Timestamptz(3)
+  personalizationEnabled        Boolean                 @default(false) @map("personalization_enabled")
+  personalizationConsentVersion String?                 @map("personalization_consent_version")
+  createdAt                     DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                     DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lastSeenAt                    DateTime                @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  autoSceneSessions             AutoSceneSession[]
+  pointLots                     PointLot[]
+  productUsage                  ProductUsage[]
+  paymentOrders                 PaymentOrder[]
+  pushInstallations             PushInstallation[]
+  browserKeys                   BrowserKey[]
+  stayActivations               StayActivation[]
+  entitlements                  CharacterEntitlement[]
+  conversations                 CharacterConversation[]
+  trialUsage                    TrialUsageLedger[]
+  apiUsage                      ApiUsage[]
+  budgetReservations            BudgetReservation[]
+  events                        CharacterEvent[]
+  experimentAssignments         ExperimentAssignment[]
+  tasteProfile                  TasteProfile?
+  assets                        CharacterAsset[]
+  generationJobs                GenerationJob[]
+  reports                       CharacterReport[]
+  acquisitionEndpoint           Endpoint?               @relation("CharacterUserAcquisitionEndpoint", fields: [acquisitionEndpointId], references: [id], onDelete: SetNull)
+  passkeys                      PasskeyCredential[]
+  passkeyChallenges             PasskeyChallenge[]
+  recoveryCodes                 RecoveryCode[]
+  memoryFacts                   MemoryFact[]
+  photoRequests                 PhotoRequest[]
+  photoDeliveries               PhotoDelivery[]
+  supportTickets                SupportTicket[]
+  supportMessages               SupportMessage[]
+
+  @@index([acquisitionEndpointId, createdAt])
+  @@map("character_users")
+}
+
+model BrowserKey {
+  id              String                 @id @default(cuid())
+  userId          String                 @map("user_id")
+  publicKeyJwk    Json                   @map("public_key_jwk") @db.JsonB
+  status          String                 @default("active")
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt      DateTime               @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  user            CharacterUser          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  authChallenges  AuthChallenge[]
+  sessions        CharacterAuthSession[]
+  stayActivations StayActivation[]
+  entitlements    CharacterEntitlement[]
+
+  @@index([userId, status])
+  @@map("browser_keys")
+}
+
+model AuthChallenge {
+  id           String      @id @default(uuid())
+  browserKeyId String?     @map("browser_key_id")
+  nonceHash    String      @map("nonce_hash")
+  purpose      String
+  origin       String
+  expiresAt    DateTime    @map("expires_at") @db.Timestamptz(3)
+  usedAt       DateTime?   @map("used_at") @db.Timestamptz(3)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  browserKey   BrowserKey? @relation(fields: [browserKeyId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt, usedAt])
+  @@map("auth_challenges")
+}
+
+model CharacterAuthSession {
+  id             String     @id @default(cuid())
+  browserKeyId   String     @map("browser_key_id")
+  credentialHash String     @unique @map("credential_hash")
+  expiresAt      DateTime   @map("expires_at") @db.Timestamptz(3)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt     DateTime   @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  revokedAt      DateTime?  @map("revoked_at") @db.Timestamptz(3)
+  browserKey     BrowserKey @relation(fields: [browserKeyId], references: [id], onDelete: Cascade)
+
+  @@index([browserKeyId, expiresAt])
+  @@map("character_auth_sessions")
+}
+
+model Stay {
+  id                    String                 @id @default(cuid())
+  endpointId            String                 @map("endpoint_id")
+  status                String                 @default("active")
+  activationCodeHash    String                 @unique @map("activation_code_hash")
+  startsAt              DateTime               @default(now()) @map("starts_at") @db.Timestamptz(3)
+  endsAt                DateTime               @map("ends_at") @db.Timestamptz(3)
+  checkedOutAt          DateTime?              @map("checked_out_at") @db.Timestamptz(3)
+  maxBrowserActivations Int                    @default(2) @map("max_browser_activations")
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  endpoint              Endpoint               @relation(fields: [endpointId], references: [id], onDelete: Restrict)
+  activations           StayActivation[]
+  entitlements          CharacterEntitlement[]
+
+  @@index([endpointId, status, endsAt])
+  @@map("stays")
+}
+
+model StayActivation {
+  id           String        @id @default(cuid())
+  stayId       String        @map("stay_id")
+  browserKeyId String        @map("browser_key_id")
+  userId       String        @map("user_id")
+  activatedAt  DateTime      @default(now()) @map("activated_at") @db.Timestamptz(3)
+  stay         Stay          @relation(fields: [stayId], references: [id], onDelete: Cascade)
+  browserKey   BrowserKey    @relation(fields: [browserKeyId], references: [id], onDelete: Cascade)
+  user         CharacterUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([stayId, browserKeyId])
+  @@index([userId, activatedAt])
+  @@map("stay_activations")
+}
+
+model CharacterEntitlement {
+  id                 String        @id @default(cuid())
+  browserKeyId       String        @map("browser_key_id")
+  userId             String        @map("user_id")
+  capabilityKey      String        @default("character_chat") @map("capability_key")
+  sourceEndpointId   String        @map("source_endpoint_id")
+  sourceStayId       String        @map("source_stay_id")
+  status             String        @default("active")
+  termsVersion       String        @map("terms_version")
+  presenceVerifiedAt DateTime      @map("presence_verified_at") @db.Timestamptz(3)
+  grantedAt          DateTime      @default(now()) @map("granted_at") @db.Timestamptz(3)
+  expiresAt          DateTime?     @map("expires_at") @db.Timestamptz(3)
+  revokedAt          DateTime?     @map("revoked_at") @db.Timestamptz(3)
+  browserKey         BrowserKey    @relation(fields: [browserKeyId], references: [id], onDelete: Cascade)
+  user               CharacterUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceEndpoint     Endpoint      @relation("EntitlementSourceEndpoint", fields: [sourceEndpointId], references: [id], onDelete: Restrict)
+  sourceStay         Stay          @relation(fields: [sourceStayId], references: [id], onDelete: Restrict)
+
+  @@unique([browserKeyId, capabilityKey])
+  @@index([userId, status])
+  @@map("character_entitlements")
+}
+
+model CharacterWorld {
+  id         String                  @id @default(cuid())
+  familyKey  String                  @unique @map("family_key")
+  status     String                  @default("active")
+  createdAt  DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  versions   CharacterWorldVersion[]
+  characters Character[]
+
+  @@map("character_worlds")
+}
+
+model CharacterWorldVersion {
+  id                      String                  @id @default(cuid())
+  worldId                 String                  @map("world_id")
+  version                 Int
+  schemaVersion           Int                     @default(1) @map("schema_version")
+  status                  String                  @default("draft")
+  title                   String
+  hook                    String
+  playerRole              String                  @map("player_role")
+  premise                 String                  @db.Text
+  conflict                String                  @db.Text
+  secret                  String                  @db.Text
+  firstScene              String                  @map("first_scene") @db.Text
+  firstChoices            Json                    @map("first_choices") @db.JsonB
+  tags                    Json                    @db.JsonB
+  rating                  Json                    @db.JsonB
+  provenance              Json                    @db.JsonB
+  generationPromptVersion String                  @map("generation_prompt_version")
+  modelId                 String                  @map("model_id")
+  qualityPolicyVersion    String                  @map("quality_policy_version")
+  publishedAt             DateTime?               @map("published_at") @db.Timestamptz(3)
+  createdAt               DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  world                   CharacterWorld          @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  variants                CharacterVariant[]
+  conversations           CharacterConversation[]
+
+  @@unique([worldId, version])
+  @@index([status, publishedAt])
+  @@map("character_world_versions")
+}
+
+model Character {
+  id        String             @id @default(cuid())
+  worldId   String             @map("world_id")
+  key       String
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  world     CharacterWorld     @relation(fields: [worldId], references: [id], onDelete: Cascade)
+  versions  CharacterVersion[]
+
+  @@unique([worldId, key])
+  @@map("characters")
+}
+
+model CharacterVersion {
+  id               String                  @id @default(cuid())
+  characterId      String                  @map("character_id")
+  version          Int
+  name             String
+  age              Int
+  profile          Json                    @db.JsonB
+  visualSpec       Json                    @map("visual_spec") @db.JsonB
+  canonicalAssetId String?                 @map("canonical_asset_id")
+  promptVersion    String                  @map("prompt_version")
+  modelId          String                  @map("model_id")
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  character        Character               @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  conversations    CharacterConversation[]
+  photoRequests    PhotoRequest[]
+  memoryFacts      MemoryFact[]
+
+  @@unique([characterId, version])
+  @@map("character_versions")
+}
+
+model CharacterVariant {
+  id             String                @id @default(cuid())
+  worldVersionId String                @map("world_version_id")
+  key            String
+  title          String
+  hook           String
+  firstLine      String                @map("first_line") @db.Text
+  cardAssetId    String?               @map("card_asset_id")
+  status         String                @default("active")
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  worldVersion   CharacterWorldVersion @relation(fields: [worldVersionId], references: [id], onDelete: Cascade)
+
+  @@unique([worldVersionId, key])
+  @@map("character_variants")
+}
+
+model CharacterConversation {
+  id                  String                @id @default(cuid())
+  userId              String                @map("user_id")
+  worldVersionId      String                @map("world_version_id")
+  characterVersionId  String                @map("character_version_id")
+  sourceEndpointId    String                @map("source_endpoint_id")
+  status              String                @default("active")
+  summary             String                @default("") @db.Text
+  relationship        Json                  @default("{}") @db.JsonB
+  sceneIndex          Int                   @default(0) @map("scene_index")
+  episodeCompletedAt  DateTime?             @map("episode_completed_at") @db.Timestamptz(3)
+  memoryEpoch         Int                   @default(0) @map("memory_epoch")
+  replyLeaseId        String?               @map("reply_lease_id")
+  replyLeaseExpiresAt DateTime?             @map("reply_lease_expires_at") @db.Timestamptz(3)
+  lastMessageAt       DateTime              @default(now()) @map("last_message_at") @db.Timestamptz(3)
+  createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user                CharacterUser         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  worldVersion        CharacterWorldVersion @relation(fields: [worldVersionId], references: [id], onDelete: Restrict)
+  characterVersion    CharacterVersion      @relation(fields: [characterVersionId], references: [id], onDelete: Restrict)
+  sourceEndpoint      Endpoint              @relation("ConversationSourceEndpoint", fields: [sourceEndpointId], references: [id], onDelete: Restrict)
+  messages            CharacterMessage[]
+  reports             CharacterReport[]
+  memoryFacts         MemoryFact[]
+  photoRequests       PhotoRequest[]
+
+  @@index([userId, lastMessageAt])
+  @@map("character_conversations")
+}
+
+model CharacterMessage {
+  id               String                @id @default(cuid())
+  conversationId   String                @map("conversation_id")
+  sequence         Int
+  role             String
+  content          String                @db.Text
+  turnId           String?               @map("turn_id")
+  requestId        String?               @unique @map("request_id")
+  modelId          String?               @map("model_id")
+  replyMode        String?               @map("reply_mode")
+  replySuggestions String[]              @default([]) @map("reply_suggestions")
+  status           String                @default("committed")
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  conversation     CharacterConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  photoRequests    PhotoRequest[]
+
+  @@unique([conversationId, sequence])
+  @@index([conversationId, createdAt])
+  @@map("character_messages")
+}
+
+model CharacterAsset {
+  id                 String          @id @default(cuid())
+  ownerUserId        String?         @map("owner_user_id")
+  worldVersionId     String?         @map("world_version_id")
+  characterVersionId String?         @map("character_version_id")
+  kind               String
+  visibility         String          @default("private")
+  mimeType           String          @map("mime_type")
+  data               Bytes
+  sha256             String
+  width              Int
+  height             Int
+  sizeBytes          Int             @map("size_bytes")
+  modelId            String          @map("model_id")
+  promptVersion      String          @map("prompt_version")
+  referenceAssetId   String?         @map("reference_asset_id")
+  status             String          @default("active")
+  familyId           String?         @map("family_id")
+  matchKey           String?         @map("match_key")
+  eligibilityStatus  String          @default("ineligible") @map("eligibility_status")
+  policyVersion      String?         @map("policy_version")
+  approvedAt         DateTime?       @map("approved_at") @db.Timestamptz(3)
+  revokedAt          DateTime?       @map("revoked_at") @db.Timestamptz(3)
+  expiresAt          DateTime?       @map("expires_at") @db.Timestamptz(3)
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  ownerUser          CharacterUser?  @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  photoRequests      PhotoRequest[]
+  deliveries         PhotoDelivery[]
+
+  @@index([visibility, worldVersionId, kind])
+  @@index([ownerUserId, createdAt])
+  @@index([characterVersionId, matchKey, eligibilityStatus, status])
+  @@index([familyId, status])
+  @@map("character_assets")
+}
+
+model GenerationJob {
+  id                 String         @id @default(cuid())
+  userId             String?        @map("user_id")
+  idempotencyKey     String         @unique @map("idempotency_key")
+  kind               String
+  status             String         @default("queued")
+  requestFingerprint String         @map("request_fingerprint")
+  modelId            String         @map("model_id")
+  input              Json           @db.JsonB
+  outputAssetId      String?        @map("output_asset_id")
+  qualityResult      Json?          @map("quality_result") @db.JsonB
+  errorCode          String?        @map("error_code")
+  attempts           Int            @default(0)
+  reservedCostMicros BigInt         @default(0) @map("reserved_cost_micros")
+  actualCostMicros   BigInt         @default(0) @map("actual_cost_micros")
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  startedAt          DateTime?      @map("started_at") @db.Timestamptz(3)
+  completedAt        DateTime?      @map("completed_at") @db.Timestamptz(3)
+  user               CharacterUser? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  photoRequests      PhotoRequest[]
+
+  @@index([status, createdAt])
+  @@map("generation_jobs")
+}
+
+model TrialUsageLedger {
+  id             String        @id @default(cuid())
+  userId         String        @map("user_id")
+  dayKst         String        @map("day_kst")
+  kind           String
+  amount         Int           @default(1)
+  status         String        @default("reserved")
+  reservationKey String        @unique @map("reservation_key")
+  requestId      String        @map("request_id")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user           CharacterUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, dayKst, kind, status])
+  @@map("trial_usage_ledger")
+}
+
+model ApiUsage {
+  trafficClass        String         @default("unattributed") @map("traffic_class")
+  sessionId           String?        @map("session_id")
+  endpointId          String?        @map("endpoint_id")
+  analyticsVersion    String?        @map("analytics_version")
+  id                  String         @id @default(cuid())
+  userId              String?        @map("user_id")
+  requestId           String         @unique @map("request_id")
+  category            String
+  modelId             String         @map("model_id")
+  inputTokens         Int            @default(0) @map("input_tokens")
+  cachedInputTokens   Int            @default(0) @map("cached_input_tokens")
+  outputTokens        Int            @default(0) @map("output_tokens")
+  imageInputTokens    Int            @default(0) @map("image_input_tokens")
+  imageOutputTokens   Int            @default(0) @map("image_output_tokens")
+  estimatedCostMicros BigInt         @default(0) @map("estimated_cost_micros")
+  reasoningTokens     Int            @default(0) @map("reasoning_tokens")
+  latencyMs           Int?           @map("latency_ms")
+  measurement         String         @default("estimated")
+  rateVersion         String         @map("rate_version")
+  isEstimate          Boolean        @default(true) @map("is_estimate")
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  user                CharacterUser? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt, category])
+  @@index([trafficClass, createdAt], map: "api_usage_class_created_idx")
+  @@map("api_usage")
+}
+
+model BudgetReservation {
+  id             String         @id @default(cuid())
+  userId         String?        @map("user_id")
+  reservationKey String         @unique @map("reservation_key")
+  requestId      String         @map("request_id")
+  dayKst         String         @map("day_kst")
+  monthKst       String         @map("month_kst")
+  category       String
+  amountMicros   BigInt         @map("amount_micros")
+  status         String         @default("reserved")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user           CharacterUser? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([dayKst, status])
+  @@index([monthKst, status])
+  @@map("budget_reservations")
+}
+
+model CharacterEvent {
+  id               String         @id @default(uuid())
+  eventId          String         @unique @map("event_id")
+  eventName        String         @map("event_name")
+  occurredAt       DateTime       @map("occurred_at") @db.Timestamptz(3)
+  receivedAt       DateTime       @default(now()) @map("received_at") @db.Timestamptz(3)
+  userId           String?        @map("user_id")
+  sessionId        String?        @map("session_id")
+  sourceEndpointId String?        @map("source_endpoint_id")
+  worldId          String?        @map("world_id")
+  worldVersionId   String?        @map("world_version_id")
+  variantId        String?        @map("variant_id")
+  experimentId     String?        @map("experiment_id")
+  assignmentId     String?        @map("assignment_id")
+  requestId        String?        @map("request_id")
+  policyVersion    String         @map("policy_version")
+  metadata         Json           @default("{}") @db.JsonB
+  user             CharacterUser? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  sourceEndpoint   Endpoint?      @relation("CharacterEventSourceEndpoint", fields: [sourceEndpointId], references: [id], onDelete: SetNull)
+
+  @@index([eventName, receivedAt])
+  @@index([userId, receivedAt])
+  @@map("character_events")
+}
+
+model CharacterExperiment {
+  id            String                 @id @default(cuid())
+  key           String                 @unique
+  status        String                 @default("draft")
+  hypothesis    String                 @db.Text
+  primaryMetric String                 @map("primary_metric")
+  allocation    Json                   @db.JsonB
+  startsAt      DateTime?              @map("starts_at") @db.Timestamptz(3)
+  endsAt        DateTime?              @map("ends_at") @db.Timestamptz(3)
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  assignments   ExperimentAssignment[]
+
+  @@map("character_experiments")
+}
+
+model ExperimentAssignment {
+  id           String              @id @default(cuid())
+  userId       String              @map("user_id")
+  experimentId String              @map("experiment_id")
+  variantKey   String              @map("variant_key")
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  user         CharacterUser       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  experiment   CharacterExperiment @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, experimentId])
+  @@map("experiment_assignments")
+}
+
+model TasteProfile {
+  userId         String        @id @map("user_id")
+  consentVersion String        @map("consent_version")
+  profile        Json          @default("{}") @db.JsonB
+  confidence     Float         @default(0)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user           CharacterUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("taste_profiles")
+}
+
+model CharacterReport {
+  id             String                 @id @default(cuid())
+  userId         String                 @map("user_id")
+  conversationId String?                @map("conversation_id")
+  category       String
+  status         String                 @default("open")
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  user           CharacterUser          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation   CharacterConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@map("character_reports")
+}
+
+model PasskeyCredential {
+  id           String        @id @default(cuid())
+  userId       String        @map("user_id")
+  credentialId String        @unique @map("credential_id")
+  publicKey    Bytes         @map("public_key")
+  counter      BigInt        @default(0)
+  transports   Json          @default("[]") @db.JsonB
+  deviceType   String?       @map("device_type")
+  backedUp     Boolean       @default(false) @map("backed_up")
+  label        String?
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt   DateTime?     @map("last_used_at") @db.Timestamptz(3)
+  revokedAt    DateTime?     @map("revoked_at") @db.Timestamptz(3)
+  user         CharacterUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@map("passkey_credentials")
+}
+
+model PasskeyChallenge {
+  id        String         @id @default(uuid())
+  userId    String?        @map("user_id")
+  kind      String
+  challenge String
+  origin    String
+  rpId      String         @map("rp_id")
+  expiresAt DateTime       @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime?      @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      CharacterUser? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt, usedAt])
+  @@map("passkey_challenges")
+}
+
+model RecoveryCode {
+  id         String        @id @default(cuid())
+  userId     String        @map("user_id")
+  secretHash String        @unique @map("secret_hash")
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  usedAt     DateTime?     @map("used_at") @db.Timestamptz(3)
+  revokedAt  DateTime?     @map("revoked_at") @db.Timestamptz(3)
+  user       CharacterUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@map("recovery_codes")
+}
+
+model MemoryFact {
+  id                 String                 @id @default(cuid())
+  userId             String                 @map("user_id")
+  conversationId     String?                @map("conversation_id")
+  characterVersionId String?                @map("character_version_id")
+  kind               String
+  content            String                 @db.Text
+  sourceMessageIds   Json                   @default("[]") @map("source_message_ids") @db.JsonB
+  confidence         String                 @default("explicit")
+  version            Int                    @default(1)
+  memoryEpoch        Int                    @map("memory_epoch")
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt          DateTime?              @map("deleted_at") @db.Timestamptz(3)
+  user               CharacterUser          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation       CharacterConversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  characterVersion   CharacterVersion?      @relation(fields: [characterVersionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, characterVersionId, deletedAt])
+  @@index([conversationId, memoryEpoch, deletedAt])
+  @@map("memory_facts")
+}
+
+model PhotoRequest {
+  id                 String                @id @default(uuid())
+  userId             String                @map("user_id")
+  conversationId     String                @map("conversation_id")
+  characterVersionId String                @map("character_version_id")
+  sceneMessageId     String                @map("scene_message_id")
+  clientRequestId    String                @map("client_request_id")
+  quotaDate          String                @map("quota_date")
+  pointsAmount       Int                   @default(100) @map("points_amount")
+  requestKind        String                @map("request_kind")
+  source             String?
+  status             String                @default("queued")
+  matchKey           String?               @map("match_key")
+  sceneDefinition    Json                  @map("scene_definition") @db.JsonB
+  assetId            String?               @map("asset_id")
+  generationJobId    String?               @map("generation_job_id")
+  errorCode          String?               @map("error_code")
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  completedAt        DateTime?             @map("completed_at") @db.Timestamptz(3)
+  user               CharacterUser         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation       CharacterConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sceneMessage       CharacterMessage      @relation(fields: [sceneMessageId], references: [id], onDelete: Cascade)
+  characterVersion   CharacterVersion      @relation(fields: [characterVersionId], references: [id], onDelete: Restrict)
+  asset              CharacterAsset?       @relation(fields: [assetId], references: [id], onDelete: SetNull)
+  generationJob      GenerationJob?        @relation(fields: [generationJobId], references: [id], onDelete: SetNull)
+  delivery           PhotoDelivery?
+
+  @@unique([userId, clientRequestId])
+  @@index([generationJobId, status])
+  @@index([userId, quotaDate, status])
+  @@index([matchKey, status])
+  @@map("photo_requests")
+}
+
+model PhotoDelivery {
+  id             String         @id @default(cuid())
+  photoRequestId String         @unique @map("photo_request_id")
+  userId         String         @map("user_id")
+  assetId        String         @map("asset_id")
+  familyId       String?        @map("family_id")
+  deliveredAt    DateTime       @default(now()) @map("delivered_at") @db.Timestamptz(3)
+  firstViewedAt  DateTime?      @map("first_viewed_at") @db.Timestamptz(3)
+  downloadedAt   DateTime?      @map("downloaded_at") @db.Timestamptz(3)
+  user           CharacterUser  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  asset          CharacterAsset @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  photoRequest   PhotoRequest   @relation(fields: [photoRequestId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, assetId])
+  @@index([userId, familyId])
+  @@map("photo_deliveries")
+}
+
+model SupportTicket {
+  dedupeKey          String?             @unique @map("dedupe_key")
+  sessionId          String?             @map("session_id")
+  lastViewedAt       DateTime?           @map("last_viewed_at") @db.Timestamptz(3)
+  id                 String              @id @default(uuid())
+  userId             String              @map("user_id")
+  ticketCode         String              @unique @map("ticket_code")
+  category           String
+  status             String              @default("open")
+  priority           String              @default("normal")
+  subject            String?
+  appVersion         String?             @map("app_version")
+  relatedOperationId String?             @map("related_operation_id")
+  claimedBy          String?             @map("claimed_by")
+  claimExpiresAt     DateTime?           @map("claim_expires_at") @db.Timestamptz(3)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  resolvedAt         DateTime?           @map("resolved_at") @db.Timestamptz(3)
+  ownerEmailSentAt   DateTime?           @map("owner_email_sent_at") @db.Timestamptz(3)
+  ownerReportedAt    DateTime?           @map("owner_reported_at") @db.Timestamptz(3)
+  user               CharacterUser       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages           SupportMessage[]
+  audits             SupportAudit[]
+  developmentTickets DevelopmentTicket[]
+
+  @@index([userId, createdAt])
+  @@index([status, priority, createdAt])
+  @@index([ownerEmailSentAt, createdAt])
+  @@index([ownerReportedAt, createdAt])
+  @@map("support_tickets")
+}
+
+// Owner work stays separate from customer messages, replies, and CS automation.
+model DevelopmentTicket {
+  id             String         @id @default(uuid())
+  ticketCode     String         @unique @map("ticket_code")
+  title          String
+  description    String         @db.Text
+  status         String         @default("open")
+  requestKey     String         @unique @map("request_key")
+  sourceTicketId String?        @map("source_ticket_id")
+  sourceTicket   SupportTicket? @relation(fields: [sourceTicketId], references: [id], onDelete: SetNull)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  resolvedAt     DateTime?      @map("resolved_at") @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@index([sourceTicketId])
+  @@map("development_tickets")
+}
+
+model SupportMessage {
+  id        String         @id @default(cuid())
+  ticketId  String         @map("ticket_id")
+  userId    String?        @map("user_id")
+  actorType String         @map("actor_type")
+  content   String         @db.Text
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  ticket    SupportTicket  @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user      CharacterUser? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
+  @@map("support_messages")
+}
+
+model SupportAudit {
+  id             String        @id @default(cuid())
+  ticketId       String        @map("ticket_id")
+  actor          String
+  action         String
+  reason         String?
+  policyVersion  String        @map("policy_version")
+  idempotencyKey String        @unique @map("idempotency_key")
+  result         Json          @default("{}") @db.JsonB
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  ticket         SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@map("support_audits")
+}
+
+// Launch analytics: no birth inputs, messages or prompts in these tables.
+model AnalyticsVisitor {
+  id           String   @id @default(uuid())
+  secretHash   String   @unique @map("secret_hash")
+  userId       String?  @map("user_id")
+  trafficClass String   @default("customer") @map("traffic_class")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([userId])
+  @@map("analytics_visitors")
+}
+
+model AnalyticsSession {
+  id         String   @id
+  visitorId  String   @map("visitor_id")
+  endpointId String   @map("endpoint_id")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+
+  @@index([visitorId, createdAt])
+  @@map("analytics_sessions")
+}
+
+model AnalyticsEvent {
+  occurredAt     DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  id             String   @id @default(uuid())
+  dedupeKey      String   @unique @map("dedupe_key")
+  visitorId      String?  @map("visitor_id")
+  userId         String?  @map("user_id")
+  sessionId      String?  @map("session_id")
+  endpointId     String?  @map("endpoint_id")
+  name           String
+  feature        String
+  authority      String
+  trafficClass   String   @map("traffic_class")
+  worldVersionId String?  @map("world_version_id")
+  requestId      String?  @map("request_id")
+  version        String   @default("launch-v1")
+  metadata       Json     @default("{}") @db.JsonB
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([createdAt, trafficClass, feature])
+  @@index([userId, createdAt])
+  @@index([visitorId, createdAt])
+  @@index([worldVersionId, name, createdAt])
+  @@index([version, trafficClass, createdAt], map: "analytics_events_version_class_created_idx")
+  @@index([userId, requestId, name], map: "analytics_events_user_request_name_idx")
+  @@index([sessionId, createdAt], map: "analytics_events_session_created_idx")
+  @@map("analytics_events")
+}
+
+model OperationRun {
+  key        String    @id
+  kind       String
+  status     String    @default("running")
+  attempts   Int       @default(1)
+  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
+  nextRunAt  DateTime? @map("next_run_at") @db.Timestamptz(3)
+  errorCode  String?   @map("error_code")
+  result     Json      @default("{}") @db.JsonB
+
+  @@index([kind, startedAt])
+  @@map("operation_runs")
+}
+
+model OperationalIncident {
+  key                String    @id
+  feature            String
+  cause              String
+  status             String    @default("open")
+  firstSeenAt        DateTime  @default(now()) @map("first_seen_at") @db.Timestamptz(3)
+  lastSeenAt         DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  recoveredAt        DateTime? @map("recovered_at") @db.Timestamptz(3)
+  notifiedAt         DateTime? @map("notified_at") @db.Timestamptz(3)
+  recoveryNotifiedAt DateTime? @map("recovery_notified_at") @db.Timestamptz(3)
+  count              Int       @default(1)
+  simulated          Boolean   @default(false)
+
+  @@map("operational_incidents")
+}
+
+model ContentCandidate {
+  id             String   @id @default(uuid())
+  dedupeKey      String   @unique @map("dedupe_key")
+  kind           String
+  status         String   @default("draft")
+  worldVersionId String?  @map("world_version_id")
+  content        Json     @db.JsonB
+  review         Json     @default("{}") @db.JsonB
+  history        Json     @default("[]") @db.JsonB
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@map("content_candidates")
+}
+
+model PilotConfiguration {
+  id        String    @id @default("ten-room")
+  startsAt  DateTime? @map("starts_at") @db.Timestamptz(3)
+  endsAt    DateTime? @map("ends_at") @db.Timestamptz(3)
+  roomCount Int       @default(10) @map("room_count")
+  metadata  Json      @default("{}") @db.JsonB
+
+  @@map("pilot_configuration")
+}
+
+model GrowthReportSnapshot {
+  id             String   @id @default(cuid())
+  endDayKst      String   @map("end_day_kst")
+  scope          String
+  metricsVersion String   @map("metrics_version")
+  report         Json     @db.JsonB
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([endDayKst, scope, metricsVersion])
+  @@map("growth_report_snapshots")
+}
+
+// Monetary authority: immutable entries plus source lots. Legacy trial_usage_ledger
+// remains as a quota compatibility projection, never deleted during migration.
+model PointLot {
+  id          String         @id @default(cuid())
+  userId      String?        @map("user_id")
+  environment String
+  source      String
+  grantKey    String         @unique @map("grant_key")
+  issued      Int
+  remaining   Int
+  reserved    Int            @default(0)
+  expiresAt   DateTime?      @map("expires_at") @db.Timestamptz(3)
+  orderId     String?        @map("order_id")
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  user        CharacterUser? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  entries     PointEntry[]
+
+  @@index([userId, environment, source, expiresAt])
+  @@index([orderId])
+  @@map("point_lots")
+}
+
+model PointEntry {
+  id        String   @id @default(cuid())
+  lotId     String   @map("lot_id")
+  lot       PointLot @relation(fields: [lotId], references: [id], onDelete: Restrict)
+  key       String   @unique
+  kind      String
+  amount    Int
+  requestId String?  @map("request_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([requestId])
+  @@map("point_entries")
+}
+
+model ProductUsage {
+  id           String         @id @default(cuid())
+  userId       String?        @map("user_id")
+  user         CharacterUser? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  requestKey   String         @unique @map("request_key")
+  requestId    String         @map("request_id")
+  productCode  String         @map("product_code")
+  priceVersion String         @map("price_version")
+  points       Int
+  environment  String
+  status       String         @default("reserved")
+  allocations  Json           @db.JsonB
+  includedReplies Int @default(0) @map("included_replies")
+  bundleUsageId String? @map("bundle_usage_id")
+  resultId     String?        @map("result_id")
+  sessionId    String?        @map("session_id")
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  completedAt  DateTime?      @map("completed_at") @db.Timestamptz(3)
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@map("product_usage")
+}
+
+model PaymentOrder {
+  id               String          @id
+  userId           String?         @map("user_id")
+  user             CharacterUser?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+  requestKey       String          @unique @map("request_key")
+  environment      String
+  productCode      String          @map("product_code")
+  priceVersion     String          @map("price_version")
+  amount           Int
+  points           Int
+  currency         String          @default("KRW")
+  status           String          @default("CREATED")
+  paymentKey       String?         @unique @map("payment_key")
+  refundedAmount   Int             @default(0) @map("refunded_amount")
+  recoveryRequired Int             @default(0) @map("recovery_required")
+  receiptUrl       String?         @map("receipt_url")
+  expiresAt        DateTime        @map("expires_at") @db.Timestamptz(3)
+  leaseUntil       DateTime?       @map("lease_until") @db.Timestamptz(3)
+  nextReconcileAt  DateTime?       @map("next_reconcile_at") @db.Timestamptz(3)
+  attempts         Int             @default(0)
+  errorCode        String?         @map("error_code")
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  refunds          PaymentRefund[]
+
+  @@index([userId, createdAt])
+  @@index([status, nextReconcileAt])
+  @@map("payment_orders")
+}
+
+model PaymentRefund {
+  id                String       @id @default(cuid())
+  orderId           String       @map("order_id")
+  order             PaymentOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  requestKey        String       @unique @map("request_key")
+  amount            Int
+  status            String       @default("RESERVED")
+  baselineCancelled Int          @map("baseline_cancelled")
+  errorCode         String?      @map("error_code")
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([status, updatedAt])
+  @@map("payment_refunds")
+}
+
+model PaymentInbox {
+  id            String   @id @default(cuid())
+  dedupeKey     String   @unique @map("dedupe_key")
+  orderId       String   @map("order_id")
+  environment   String
+  eventType     String   @map("event_type")
+  status        String   @default("queued")
+  attempts      Int      @default(0)
+  nextAttemptAt DateTime @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([status, nextAttemptAt])
+  @@map("payment_inbox")
+}
+
+model PushInstallation {
+  id             String        @id @default(cuid())
+  userId         String        @map("user_id")
+  user           CharacterUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  installationId String        @unique @map("installation_id")
+  endpoint       String        @unique
+  p256dh         String
+  auth           String
+  expirationTime DateTime?     @map("expiration_time") @db.Timestamptz(3)
+  active         Boolean       @default(true)
+  consentVersion String        @map("consent_version")
+  topics         Json          @db.JsonB
+  characterIds   String[]      @default([]) @map("character_ids")
+  timezone       String        @default("Asia/Seoul")
+  maxWeekly      Int           @default(2) @map("max_weekly")
+  fortuneHour    Int?          @map("fortune_hour")
+  consentAt      DateTime      @default(now()) @map("consent_at") @db.Timestamptz(3)
+  withdrawnAt    DateTime?     @map("withdrawn_at") @db.Timestamptz(3)
+  lastVerifiedAt DateTime      @default(now()) @map("last_verified_at") @db.Timestamptz(3)
+  jobs           PushJob[]
+
+  @@index([userId, active])
+  @@map("push_installations")
+}
+
+model PushJob {
+  id             String           @id @default(cuid())
+  installationId String           @map("installation_id")
+  installation   PushInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  dedupeKey      String           @unique @map("dedupe_key")
+  topic          String
+  contentId      String?          @map("content_id")
+  targetPath     String           @map("target_path")
+  status         String           @default("queued")
+  scheduledAt    DateTime         @map("scheduled_at") @db.Timestamptz(3)
+  leaseUntil     DateTime?        @map("lease_until") @db.Timestamptz(3)
+  attempts       Int              @default(0)
+  acceptedAt     DateTime?        @map("accepted_at") @db.Timestamptz(3)
+  clickedAt      DateTime?        @map("clicked_at") @db.Timestamptz(3)
+  errorCode      String?          @map("error_code")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([status, scheduledAt])
+  @@map("push_jobs")
+}
+
+model AutoSceneSession {
+  id              String        @id @default(cuid())
+  userId          String        @map("user_id")
+  user            CharacterUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  environment     String
+  enabled         Boolean       @default(false)
+  conversationId  String        @map("conversation_id")
+  productCode     String        @map("product_code")
+  priceVersion    String        @map("price_version")
+  maxPoints       Int           @map("max_points")
+  consentAt       DateTime      @map("consent_at") @db.Timestamptz(3)
+  lastSuggestedAt DateTime?     @map("last_suggested_at") @db.Timestamptz(3)
+  lastFingerprint String?       @map("last_fingerprint")
+
+  @@unique([userId, environment])
+  @@map("auto_scene_sessions")
+}

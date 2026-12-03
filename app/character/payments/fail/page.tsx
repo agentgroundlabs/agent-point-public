@@ -1,0 +1,1 @@
+import Link from"next/link";export default function PaymentFail(){return <main className="point-points-page"><h1>결제가 완료되지 않았어요</h1><p>카드 정보는 POINT에 저장되지 않아요. 결제 결과가 확인 중인 주문은 구매 내역에서 먼저 확인해 주세요.</p><Link href="/character/points">구매 내역과 다시 시도</Link></main>;}

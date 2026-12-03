@@ -1,0 +1,2 @@
+import{NextResponse}from"next/server";import{products,productEnabled,type ProductCode,topups,PRICE_VERSION,TRIAL_NOTICE,commerceConfig}from"@/lib/commerce/catalog";
+export async function GET(){return NextResponse.json({mode:commerceConfig().mode,paymentsEnabled:commerceConfig().payments,priceVersion:PRICE_VERSION,notice:TRIAL_NOTICE,products:Object.entries(products).filter(([code])=>productEnabled(code as ProductCode)).map(([code,v])=>({code,...v})),topups:Object.entries(topups).map(([code,v])=>({code,...v}))});}

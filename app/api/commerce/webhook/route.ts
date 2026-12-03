@@ -1,0 +1,4 @@
+import{NextRequest,NextResponse}from"next/server";import{z}from"zod";import{ingestPaymentNotification}from"@/lib/commerce/payments";import{commerceError}from"@/lib/commerce/http";
+// PAYMENT_STATUS_CHANGED has no universal HMAC signature. Never trust its amount,
+// state, receipt, user or key: a server-authenticated GET is the only authority.
+export async function POST(r:NextRequest){try{const raw=await r.text();if(raw.length>32768)return new NextResponse(null,{status:413});const v=z.object({eventType:z.enum(["PAYMENT_STATUS_CHANGED","CANCEL_STATUS_CHANGED"]),createdAt:z.string().min(1).max(64),data:z.object({orderId:z.string().regex(/^point_(test|live)_[a-f0-9]{32}$/)})}).safeParse(JSON.parse(raw));if(!v.success)return new NextResponse(null,{status:400});await ingestPaymentNotification({orderId:v.data.data.orderId,eventType:v.data.eventType,createdAt:v.data.createdAt});return NextResponse.json({received:true});}catch(e){return commerceError(e);}}

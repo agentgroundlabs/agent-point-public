@@ -1,0 +1,4 @@
+import { CharacterAuthError } from "@/lib/character/auth";
+import {NextResponse} from "next/server";
+export function commerceError(error:unknown){if(error instanceof CharacterAuthError)return NextResponse.json({error:error.code},{status:error.status});const code=error instanceof Error?error.message:"commerce_unavailable";const allowed=["payments_disabled","recovery_required","invalid_product","request_conflict","order_not_found","payment_verification_failed","payment_in_progress","order_expired","payment_reconciliation_pending","invalid_amount","order_not_refundable","refund_in_progress","refund_exceeds_unused_points","account_required","unauthorized"];
+return NextResponse.json({error:allowed.includes(code)?code:"commerce_unavailable"},{status:code==="payments_disabled"?403:code==="order_not_found"?404:allowed.includes(code)?409:503});}

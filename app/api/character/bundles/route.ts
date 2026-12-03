@@ -1,0 +1,2 @@
+import{NextRequest,NextResponse}from'next/server';import{requireCharacterAccount}from'@/lib/character/auth';import{conversationBundles}from'@/lib/character/bundle-content';import{characterApiError}from'@/lib/character/http';
+export async function GET(r:NextRequest){try{const a=await requireCharacterAccount();return NextResponse.json({bundles:await conversationBundles(a.userId,r.nextUrl.searchParams.get('conversationId')??'')},{headers:{'cache-control':'no-store'}});}catch(e){return characterApiError(e);}}
